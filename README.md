@@ -76,3 +76,40 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，负责各模块的业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 发运签收工作流（箱级库存 / 幂等签收 / 关单核销）
+
+发运交付在通用资源接口之外，额外提供一套箱级工作流（`backend/app/services/delivery.py`、
+`backend/app/routers/delivery.py`），解决重复签收、并发补装竞争和仓库扣减一致性问题。
+前端「发运交付·签收工作台」（`/shipment_honey`，`DeliveryConsole.vue`）对接这些接口。
+
+### 数据对象
+
+| 对象 | 表 | 说明 |
+| --- | --- | --- |
+| 箱级库存 | `warehouse_box` | 每箱独立状态：在库 / 已锁定 / 已装车 / 已签收 / 已退回，带仓位与归属发运单 |
+| 可核对出库台账 | `outbound_record` | 每次装车出库、退回重拣各留一条；签收后回写回执号，关单后置「已核销」 |
+| 司机签收回执 | `signoff_receipt` | 以 `request_id` 为幂等键，重发/重复送达只回首次原回执 |
+
+### 接口（前缀 `/api/shipments`）
+
+| 接口 | 作用 |
+| --- | --- |
+| `POST /{id}/load` | 扫码装车/补装，箱级原子扣减，重复扫描幂等，他单占用整批拒绝 |
+| `POST /{id}/signoff` | 司机签收，`request_id` 幂等；同键重发只回原回执，不重复扣减 |
+| `POST /receipt/query` | 凭原 `request_id` 回查签收凭据（跨班/断线核对） |
+| `POST /{id}/return` | 未装/未签收箱退回仓位重拣，写出库台账留痕，库存恢复在库 |
+| `POST /{id}/close` | 关单核销：逐箱核对「出库台账 ↔ 已签收 ↔ 实际扣减」一致 |
+| `GET /{id}/progress` | 跨班进度：已签箱、待完成箱、同仓位仍在库可装箱、回执列表 |
+| `GET /ledger/outbound` | 可核对出库台账（可按 `shipment_id` 过滤） |
+| `GET /warehouses/{wid}/stock` | 仓库库存对账，按状态/仓位统计实际扣减 |
+
+### 一致性保证
+
+- 所有多表写操作都在 `store.transaction()` 同一把可重入锁内完成，箱状态走 CAS；
+  两张发运单并发补装同一仓位的箱时只有一单成功，另一单拿到明确冲突回执，总扣减不超卖。
+- 发运件数与仓库实际扣减逐箱相等；部分签收不会自动耗掉余下未装车的库存。
+- 进度全部落在库存/台账/回执三张表，不依赖会话；下一班凭发运单 id 即可查回
+  已签箱与未完成箱，继续补装或退回。
+- 关单时仍有「已装车未签收」箱或台账与实际箱不符都会被拦截。
+- 对应测试见 `backend/tests/test_delivery_workflow.py`（含真实双线程竞争用例）。

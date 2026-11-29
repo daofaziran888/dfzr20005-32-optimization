@@ -12,7 +12,7 @@ class ShipmentHoneyService(BaseModuleService):
     MODULE = "shipment_honey"
     ENTITY = "发运单"
     OPERATION_TERM = "确认发运"
-    LIST_FIELDS = ["收货客户", "物流方式", "发运日期", "温控要求", "关联蜂场", "关联仓储记录", "登记编号", "负责人", "生效版本", "备注说明"]
+    LIST_FIELDS = ["收货客户", "物流方式", "发运日期", "温控要求", "关联蜂场", "关联仓储记录", "预计箱数", "登记编号", "负责人", "生效版本", "备注说明"]
     REQUIRED_FIELDS = ["收货客户", "物流方式", "发运日期", "关联蜂场", "关联仓储记录"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"确认发运": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
